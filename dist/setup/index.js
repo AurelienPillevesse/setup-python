@@ -101379,7 +101379,28 @@ async function fetchValidManifest(source, fetcher) {
     }
     throw new Error(`Failed to fetch a valid manifest from ${source} after ${attempts} attempt(s): ${lastError?.message}`);
 }
+// A run may install several CPython versions (multiline python-version);
+// each one resolves against the same manifest, so fetch it once per mirror
+// instead of once per version. Failures are evicted so the next version
+// retries rather than inheriting a transient error.
+const manifestCache = new Map();
+function resetManifestCache() {
+    manifestCache.clear();
+}
 async function getManifest() {
+    const key = getManifestUrl();
+    let cached = manifestCache.get(key);
+    if (!cached) {
+        cached = fetchManifest();
+        manifestCache.set(key, cached);
+        cached.catch(() => {
+            if (manifestCache.get(key) === cached)
+                manifestCache.delete(key);
+        });
+    }
+    return cached;
+}
+async function fetchManifest() {
     // Only GitHub repo mirrors can be fetched via the API. Checking up front
     // avoids burning MANIFEST_FETCH_MAX_ATTEMPTS with backoff on a throw that
     // could never succeed.

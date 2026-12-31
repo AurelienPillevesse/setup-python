@@ -325,7 +325,30 @@ async function fetchValidManifest(
   );
 }
 
+// A run may install several CPython versions (multiline python-version);
+// each one resolves against the same manifest, so fetch it once per mirror
+// instead of once per version. Failures are evicted so the next version
+// retries rather than inheriting a transient error.
+const manifestCache = new Map<string, Promise<tc.IToolRelease[]>>();
+
+export function resetManifestCache(): void {
+  manifestCache.clear();
+}
+
 export async function getManifest(): Promise<tc.IToolRelease[]> {
+  const key = getManifestUrl();
+  let cached = manifestCache.get(key);
+  if (!cached) {
+    cached = fetchManifest();
+    manifestCache.set(key, cached);
+    cached.catch(() => {
+      if (manifestCache.get(key) === cached) manifestCache.delete(key);
+    });
+  }
+  return cached;
+}
+
+async function fetchManifest(): Promise<tc.IToolRelease[]> {
   // Only GitHub repo mirrors can be fetched via the API. Checking up front
   // avoids burning MANIFEST_FETCH_MAX_ATTEMPTS with backoff on a throw that
   // could never succeed.

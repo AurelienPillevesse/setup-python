@@ -83,6 +83,7 @@ const tc = await import('@actions/tool-cache');
 const {
   getManifestUrl,
   getManifest,
+  resetManifestCache,
   getManifestFromRepo,
   getManifestFromURL,
   resolveRepoCoords,
@@ -114,6 +115,7 @@ function setInputs(values: Record<string, string>) {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  resetManifestCache();
   for (const key of Object.keys(inputs)) {
     delete inputs[key];
   }

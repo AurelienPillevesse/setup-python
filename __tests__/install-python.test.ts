@@ -69,8 +69,12 @@ jest.unstable_mockModule('@actions/exec', () => ({
 // Dynamic imports after mocking
 const httpm = await import('@actions/http-client');
 const tc = await import('@actions/tool-cache');
-const {getManifest, getManifestFromRepo, getManifestFromURL} =
-  await import('../src/install-python.js');
+const {
+  getManifest,
+  getManifestFromRepo,
+  getManifestFromURL,
+  resetManifestCache
+} = await import('../src/install-python.js');
 const mockManifest = [
   {
     version: '1.0.0',
@@ -89,6 +93,7 @@ const mockManifest = [
 describe('getManifest', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    resetManifestCache();
   });
 
   afterEach(() => {
@@ -99,6 +104,42 @@ describe('getManifest', () => {
     (tc.getManifestFromRepo as jest.Mock<any>).mockResolvedValue(mockManifest);
     const manifest = await getManifest();
     expect(manifest).toEqual(mockManifest);
+  });
+
+  it('fetches the manifest once for repeated calls', async () => {
+    (tc.getManifestFromRepo as jest.Mock<any>).mockResolvedValue(mockManifest);
+    await getManifest();
+    await getManifest();
+    await getManifest();
+    expect(tc.getManifestFromRepo).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one fetch between concurrent calls', async () => {
+    (tc.getManifestFromRepo as jest.Mock<any>).mockResolvedValue(mockManifest);
+    await Promise.all([getManifest(), getManifest(), getManifest()]);
+    expect(tc.getManifestFromRepo).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not cache a failed fetch', async () => {
+    jest.useFakeTimers();
+    const rateLimitError = Object.assign(new Error('API rate limit exceeded'), {
+      httpStatusCode: 403
+    });
+    (tc.getManifestFromRepo as jest.Mock<any>)
+      .mockRejectedValueOnce(rateLimitError)
+      .mockResolvedValueOnce(mockManifest);
+    (httpm.HttpClient as jest.Mock<any>).mockImplementation(() => ({
+      getJson: jest.fn(async () => ({result: null}))
+    }));
+    const promise = getManifest();
+    const catchPromise = promise.catch(() => {});
+    await jest.runAllTimersAsync();
+    await catchPromise;
+    await expect(promise).rejects.toThrow(
+      'Failed to fetch the Python versions manifest'
+    );
+    await expect(getManifest()).resolves.toEqual(mockManifest);
+    expect(tc.getManifestFromRepo).toHaveBeenCalledTimes(2);
   });
 
   it('should return manifest from URL if repo fetch fails', async () => {

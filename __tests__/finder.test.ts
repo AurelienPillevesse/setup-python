@@ -88,6 +88,7 @@ describe('Finder tests', () => {
   const env = process.env;
 
   beforeEach(() => {
+    installer.resetManifestCache();
     writeSpy = jest.spyOn(process.stdout, 'write');
     writeSpy.mockImplementation(() => true);
     process.env = {...env};
